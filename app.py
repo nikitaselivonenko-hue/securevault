@@ -23,7 +23,6 @@ app = Flask(__name__)
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', secrets.token_hex(32))
 app.config['DATABASE'] = 'securevault.db'
 
-# Flask-Mail конфигурация
 app.config['MAIL_SERVER'] = os.environ.get('MAIL_SERVER', 'smtp.gmail.com')
 app.config['MAIL_PORT'] = int(os.environ.get('MAIL_PORT', 587))
 app.config['MAIL_USE_TLS'] = True
@@ -114,7 +113,6 @@ def send_email(subject, recipient, html_body):
     msg = Message(subject, recipients=[recipient], html=html_body)
     mail.send(msg)
 
-# ------------------ Маршруты ------------------
 
 @app.route('/')
 def index():
