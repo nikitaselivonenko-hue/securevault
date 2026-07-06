@@ -1,0 +1,226 @@
+{% extends "layout.html" %}
+{% block content %}
+<h2>Моё хранилище</h2>
+<button class="btn btn-success mb-3" data-bs-toggle="modal" data-bs-target="#addEntryModal">Добавить запись</button>
+
+{% if entries %}
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>Сервис</th>
+                <th>Логин</th>
+                <th>Заметка</th>
+                <th>Действия</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for entry in entries %}
+            <tr id="row-{{ entry.id }}">
+                <td>{{ entry.service_name }}</td>
+                <td>{{ entry.username }}</td>
+                <td>{{ entry.note }}</td>
+                <td>
+                    <button class="btn btn-sm btn-info decrypt-btn" data-id="{{ entry.id }}">Показать пароль</button>
+                    <button class="btn btn-sm btn-danger delete-btn" data-id="{{ entry.id }}">Удалить</button>
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+{% else %}
+    <p>Хранилище пусто. Добавьте первую запись.</p>
+{% endif %}
+
+<!-- Модальное окно добавления -->
+<div class="modal fade" id="addEntryModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Новая запись</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">Сервис</label>
+                    <input type="text" class="form-control" id="newService">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Логин</label>
+                    <input type="text" class="form-control" id="newUsername">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Пароль (сохранится зашифрованным)</label>
+                    <input type="password" class="form-control" id="newPassword">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Заметка</label>
+                    <input type="text" class="form-control" id="newNote">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+                <button type="button" class="btn btn-primary" id="saveEntryBtn">Сохранить</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Модальное окно показа пароля -->
+<div class="modal fade" id="showPasswordModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Расшифрованный пароль</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p><strong>Сервис:</strong> <span id="pwService"></span></p>
+                <p><strong>Логин:</strong> <span id="pwUsername"></span></p>
+                <p><strong>Пароль:</strong> <span id="pwDecrypted" class="text-monospace"></span></p>
+                <button class="btn btn-sm btn-outline-secondary" id="copyPwBtn">Копировать</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const VAULT_SALT = "{{ vault_salt }}";
+    const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+</script>
+<script>
+    async function deriveKey(masterPassword, saltBase64) {
+        const enc = new TextEncoder();
+        const keyMaterial = await crypto.subtle.importKey(
+            "raw", enc.encode(masterPassword), "PBKDF2", false, ["deriveKey"]
+        );
+        const salt = Uint8Array.from(atob(saltBase64), c => c.charCodeAt(0));
+        return crypto.subtle.deriveKey(
+            { name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" },
+            keyMaterial,
+            { name: "AES-GCM", length: 256 },
+            false,
+            ["encrypt", "decrypt"]
+        );
+    }
+
+    async function encryptData(plaintext, key) {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const enc = new TextEncoder();
+        const ciphertext = await crypto.subtle.encrypt(
+            { name: "AES-GCM", iv }, key, enc.encode(plaintext)
+        );
+        const combined = new Uint8Array(iv.length + ciphertext.byteLength);
+        combined.set(iv);
+        combined.set(new Uint8Array(ciphertext), iv.length);
+        return btoa(String.fromCharCode(...combined));
+    }
+
+    async function decryptData(combinedBase64, key) {
+        const combined = Uint8Array.from(atob(combinedBase64), c => c.charCodeAt(0));
+        const iv = combined.slice(0, 12);
+        const ciphertext = combined.slice(12);
+        const decrypted = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv }, key, ciphertext
+        );
+        return new TextDecoder().decode(decrypted);
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const addModalEl = document.getElementById('addEntryModal');
+        const addModal = bootstrap.Modal.getOrCreateInstance(addModalEl);
+
+        document.getElementById('saveEntryBtn').addEventListener('click', async () => {
+            const service = document.getElementById('newService').value.trim();
+            const username = document.getElementById('newUsername').value.trim();
+            const password = document.getElementById('newPassword').value;
+            const note = document.getElementById('newNote').value.trim();
+
+            if (!service || !username || !password) {
+                alert('Заполните сервис, логин и пароль');
+                return;
+            }
+
+            const masterPassword = prompt('Введите мастер-пароль хранилища:');
+            if (!masterPassword) return;
+
+            try {
+                const key = await deriveKey(masterPassword, VAULT_SALT);
+                const encrypted = await encryptData(password, key);
+
+                const resp = await fetch('/api/add_entry', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrfToken
+                    },
+                    body: JSON.stringify({
+                        service_name: service,
+                        username: username,
+                        encrypted_data: encrypted,
+                        note: note
+                    })
+                });
+                const result = await resp.json();
+                if (result.success) {
+                    addModal.hide();
+                    location.reload();
+                } else {
+                    alert('Ошибка: ' + (result.error || 'Неизвестная ошибка'));
+                }
+            } catch (err) {
+                alert('Криптографическая ошибка: ' + err.message);
+            }
+        });
+
+        document.querySelectorAll('.decrypt-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const entryId = btn.dataset.id;
+                const masterPassword = prompt('Введите мастер-пароль хранилища:');
+                if (!masterPassword) return;
+
+                try {
+                    const key = await deriveKey(masterPassword, VAULT_SALT);
+                    const resp = await fetch(`/api/get_entry/${entryId}`);
+                    const data = await resp.json();
+                    if (!data.success) {
+                        alert('Запись не найдена');
+                        return;
+                    }
+                    const decrypted = await decryptData(data.encrypted_data, key);
+                    document.getElementById('pwService').textContent = data.service_name;
+                    document.getElementById('pwUsername').textContent = data.username;
+                    document.getElementById('pwDecrypted').textContent = decrypted;
+                    const showModal = bootstrap.Modal.getOrCreateInstance(document.getElementById('showPasswordModal'));
+                    showModal.show();
+
+                    document.getElementById('copyPwBtn').onclick = () => {
+                        navigator.clipboard.writeText(decrypted);
+                        alert('Пароль скопирован');
+                    };
+                } catch (err) {
+                    alert('Ошибка расшифровки. Возможно, неверный мастер-пароль.');
+                }
+            });
+        });
+
+        document.querySelectorAll('.delete-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                if (!confirm('Удалить запись?')) return;
+                const entryId = btn.dataset.id;
+                const resp = await fetch(`/api/delete_entry/${entryId}`, {
+                    method: 'POST',
+                    headers: { 'X-CSRFToken': csrfToken }
+                });
+                const result = await resp.json();
+                if (result.success) {
+                    document.getElementById(`row-${entryId}`).remove();
+                } else {
+                    alert('Ошибка удаления');
+                }
+            });
+        });
+    });
+</script>
+{% endblock %}

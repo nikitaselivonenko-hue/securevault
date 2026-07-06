@@ -1,0 +1,40 @@
+{% extends "layout.html" %}
+{% block content %}
+<h2>Настройка двухфакторной аутентификации (TOTP)</h2>
+{% if totp_enabled %}
+    <p>Двухфакторная аутентификация уже включена.</p>
+    <form method="POST" action="{{ url_for('disable_totp') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-danger">Отключить TOTP</button>
+    </form>
+{% else %}
+    <p>Отсканируйте QR-код в приложении-аутентификаторе (Google Authenticator, Authy, Яндекс.Ключ) или введите секрет вручную:</p>
+    <div class="text-center my-4">
+        <div id="qrcode"></div>
+    </div>
+    <div class="alert alert-info">
+        <strong>Секретный ключ (вручную):</strong> <code>{{ secret }}</code>
+    </div>
+    <p>После добавления аккаунта в приложение, введите одноразовый код для подтверждения:</p>
+    <form method="POST" action="{{ url_for('setup_totp') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-3">
+            <label for="totp_code" class="form-label">Код из приложения</label>
+            <input type="text" class="form-control" id="totp_code" name="totp_code" required pattern="\d{6}" inputmode="numeric" autocomplete="off">
+        </div>
+        <button type="submit" class="btn btn-primary">Включить TOTP</button>
+    </form>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+<script>
+    // Генерируем QR-код
+    const provisioningUri = "{{ provisioning_uri }}";
+    const qr = qrcode(0, 'M');
+    qr.addData(provisioningUri);
+    qr.make();
+    document.getElementById('qrcode').innerHTML = qr.createImgTag(6);
+</script>
+{% endblock %}

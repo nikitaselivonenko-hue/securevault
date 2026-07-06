@@ -1,0 +1,19 @@
+# База данных
+securevault.db
+
+# Виртуальное окружение
+venv/
+env/
+.venv/
+
+# Файлы Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Переменные окружения
+.env
+
+# IDE
+.vscode/
+.idea/

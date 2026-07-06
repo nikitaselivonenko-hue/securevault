@@ -1,0 +1,9 @@
+body {
+    background-color: #f8f9fa;
+}
+.text-monospace {
+    font-family: monospace;
+    background: #eee;
+    padding: 2px 4px;
+    border-radius: 4px;
+}

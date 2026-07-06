@@ -1,0 +1,12 @@
+{% extends "layout.html" %}
+{% block content %}
+<h2>Введите код двухфакторной аутентификации</h2>
+<form method="POST" action="{{ url_for('verify_totp_login') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="mb-3">
+        <label for="totp_code" class="form-label">Код из приложения</label>
+        <input type="text" class="form-control" id="totp_code" name="totp_code" required pattern="\d{6}" inputmode="numeric" autocomplete="off">
+    </div>
+    <button type="submit" class="btn btn-primary">Подтвердить</button>
+</form>
+{% endblock %}
